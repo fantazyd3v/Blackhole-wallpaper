@@ -12,7 +12,7 @@ using System.Text;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Black Hole ASCII Wallpaper")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 namespace BlackHoleAscii
 {
@@ -531,7 +531,8 @@ namespace BlackHoleAscii
             _pixelsHandle = GCHandle.Alloc(_pixels, GCHandleType.Pinned);
             _backBuffer = new Bitmap(width, height, width * 4, PixelFormat.Format32bppRgb, _pixelsHandle.AddrOfPinnedObject());
 
-            float scale = Math.Min((float)width / LogicalWidth, (float)height / LogicalHeight);
+            // Leave a small safe margin around the fitted canvas, including glyph overhang.
+            float scale = .96f * Math.Min((float)width / LogicalWidth, (float)height / LogicalHeight);
             int drawW = (int)Math.Round(LogicalWidth * scale);
             int drawH = (int)Math.Round(LogicalHeight * scale);
             int offX = (width - drawW) / 2;

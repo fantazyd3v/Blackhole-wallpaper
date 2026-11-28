@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Black Hole ASCII Wallpaper Setup")]
 [assembly: AssemblyDescription("Установка живых ASCII-обоев в темы Windows")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 internal static class Setup
 {
@@ -22,6 +22,7 @@ internal static class Setup
     private const string ThemeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes";
     private const string PersonalizeKey = ThemeKey + @"\Personalize";
     private const string DesktopKey = @"Control Panel\Desktop";
+    private const string WallpaperFit = "6";
     private const string PreviewName = "Desktop preview.png";
     private const byte Workstation = 1;
 
@@ -145,7 +146,7 @@ internal static class Setup
             }
 
             applied = true;
-            Registry.SetValue(@"HKEY_CURRENT_USER\" + DesktopKey, "WallpaperStyle", "10");
+            Registry.SetValue(@"HKEY_CURRENT_USER\" + DesktopKey, "WallpaperStyle", WallpaperFit);
             Registry.SetValue(@"HKEY_CURRENT_USER\" + DesktopKey, "TileWallpaper", "0");
             ApplyTheme(activeCatalog, target, theme, preview);
 
@@ -320,13 +321,41 @@ internal static class Setup
     private sealed class ThemeStyle
     {
         public string Accent, AppMode, SystemMode;
+        public string[] Cursors = new string[0];
         public static ThemeStyle Read(string prior)
         {
             Func<string,string> mode = key => Convert.ToInt32(Registry.GetValue(
                 @"HKEY_CURRENT_USER\" + PersonalizeKey, key, 0)) == 1 ? "Light" : "Dark";
             string accent = ReadThemeValue(prior, "VisualStyles", "ColorizationColor");
             if (string.IsNullOrEmpty(accent)) accent = "0XC40063B1";
-            return new ThemeStyle { AppMode=mode("AppsUseLightTheme"), SystemMode=mode("SystemUsesLightTheme"), Accent=accent };
+            return new ThemeStyle
+            {
+                AppMode = mode("AppsUseLightTheme"),
+                SystemMode = mode("SystemUsesLightTheme"),
+                Accent = accent,
+                Cursors = ReadCursorScheme()
+            };
+        }
+
+        private static string[] ReadCursorScheme()
+        {
+            string[] names = {
+                "Arrow", "Help", "AppStarting", "Wait", "Crosshair", "IBeam", "NWPen", "No",
+                "SizeNS", "SizeWE", "SizeNWSE", "SizeNESW", "SizeAll", "UpArrow", "Hand", "Pin", "Person"
+            };
+            using (RegistryKey cursors = Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors"))
+            {
+                if (cursors == null) return new string[0];
+                var lines = new List<string> { @"[Control Panel\Cursors]" };
+                foreach (string name in names)
+                {
+                    string value = cursors.GetValue(name, "", RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                    if (value != null && value.IndexOfAny(new[] { '\r', '\n' }) < 0)
+                        lines.Add(name + "=" + value);
+                }
+                lines.Add("");
+                return lines.ToArray();
+            }
         }
     }
 
@@ -350,8 +379,8 @@ internal static class Setup
             "[Control Panel\\Desktop]",
             "Wallpaper=" + preview,
             "TileWallpaper=0",
-            "WallpaperStyle=10",
-            "PicturePosition=4",
+            "WallpaperStyle=" + WallpaperFit,
+            "PicturePosition=3",
             "Pattern=",
             "MultimonBackgrounds=0",
             "",
@@ -369,7 +398,7 @@ internal static class Setup
             "MTSM=RJSPBS",
             ""
         };
-        return ThemeEncoding.GetPreamble().Concat(ThemeEncoding.GetBytes(string.Join("\r\n", lines))).ToArray();
+        return ThemeEncoding.GetPreamble().Concat(ThemeEncoding.GetBytes(string.Join("\r\n", lines.Concat(style.Cursors).ToArray()))).ToArray();
     }
 
     private static byte[] Resource(string name)
