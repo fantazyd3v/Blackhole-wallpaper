@@ -12,4 +12,4 @@ To build on 64-bit Windows, run `./build.ps1 -Verify` in PowerShell. The install
 
 The build uses the bundled `assets/scene.bin`. Optional image preparation uses Pillow and a locally supplied `source/blackhole.jpg`. The image samples can be regenerated with the ASCII Live Wallpaper skill’s `image-to-points.py` tool using a 3840 × 2160 canvas and a grid step of 16.
 
-On Windows 11 the installer self-test passed, the first and last frames matched exactly, and five reference frames matched the original renderer. Physical multi-monitor and Windows 10 desktop testing are pending.
+The accretion disk keeps its proportions, and the renderer extends the animated starfield to fit each display. On Windows 11 the installer and loop checks passed on 1700×1080, 3440×1440, 1080×1920, and 1280×1024. Physical multi-monitor and Windows 10 desktop testing are pending.

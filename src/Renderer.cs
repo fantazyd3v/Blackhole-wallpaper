@@ -12,7 +12,7 @@ using System.Text;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Black Hole ASCII Wallpaper")]
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
 
 namespace BlackHoleAscii
 {
@@ -51,6 +51,7 @@ namespace BlackHoleAscii
         public float AdvectWeight;
         public float Omega;
         public float ArcWaveWeight;
+        public float EdgeFade;
         public bool IsStar;
     }
 
@@ -190,6 +191,14 @@ namespace BlackHoleAscii
         private GCHandle _pixelsHandle;
         private Bitmap _backBuffer;
         private GlyphAtlas _atlas;
+        private GlyphAtlas _starAtlas;
+        private SkyStar[] _skyStars = new SkyStar[0];
+
+        private struct SkyStar
+        {
+            public int X, Y, Glyph, Cycles;
+            public float Phase, Brightness;
+        }
 
         public AsciiScene(byte[] binBytes)
         {
@@ -399,6 +408,9 @@ namespace BlackHoleAscii
                     cell.Omega = omega;
                     cell.ArcWaveWeight = arcWaveWeight;
                     cell.IsStar = isStar;
+                    // The source artwork touches the upper/right edges. Fade its cut ends into the sky.
+                    cell.EdgeFade = isStar ? 1 : Smooth01(py / (LogicalHeight * .068f))
+                        * Smooth01((LogicalWidth - px) / (LogicalWidth * .048f));
                     _cells[k++] = cell;
                 }
             }
@@ -430,6 +442,12 @@ namespace BlackHoleAscii
             if (v < 0.0f) return 0.0f;
             if (v > 1.0f) return 1.0f;
             return v;
+        }
+
+        private static float Smooth01(float value)
+        {
+            float x = Clamp01(value);
+            return x * x * (3 - 2 * x);
         }
 
         private float SampleFieldBilinear(float px, float py)
@@ -541,6 +559,7 @@ namespace BlackHoleAscii
             // Slightly fuller cell size (1.10x step) keeps lines dense without smearing edges
             int cellSize = Math.Max(6, (int)Math.Round(GridStep * scale * 1.10));
             _atlas = new GlyphAtlas(AllGlyphs, cellSize, cellSize);
+            PrepareSky(new Rectangle(offX, offY, drawW, drawH));
             int halfW = _atlas.CellW / 2;
             int halfH = _atlas.CellH / 2;
 
@@ -548,6 +567,57 @@ namespace BlackHoleAscii
             {
                 _cells[i].ScreenX = offX + (int)Math.Round(_cells[i].BaseX * scale) - halfW;
                 _cells[i].ScreenY = offY + (int)Math.Round(_cells[i].BaseY * scale) - halfH;
+            }
+        }
+
+        private void PrepareSky(Rectangle scene)
+        {
+            int size = Math.Max(6, Math.Min(16, Math.Min(_viewWidth, _viewHeight) / 115));
+            _starAtlas = new GlyphAtlas(new[] { '.', '+', '*', '%', '#', '@', '&', '$' }, size, size);
+
+            // Viewport-relative spacing keeps the added sky sparse at any DPI or orientation.
+            int spacing = Math.Max(18, Math.Min(_viewWidth, _viewHeight) / 26);
+            var stars = new System.Collections.Generic.List<SkyStar>();
+            Rectangle inner = scene;
+            inner.Inflate(-scene.Width / 35, -scene.Height / 35);
+            for (int row = 0, y = 0; y < _viewHeight; row++, y += spacing)
+            {
+                for (int col = 0, x = 0; x < _viewWidth; col++, x += spacing)
+                {
+                    uint seed = HashPoint((ushort)col, (ushort)row, 2419);
+                    int centerX = x + (int)((seed >> 4) % (uint)spacing);
+                    int centerY = y + (int)((seed >> 15) % (uint)spacing);
+                    if (centerX < size || centerY < size || centerX >= _viewWidth - size
+                        || centerY >= _viewHeight - size || inner.Contains(centerX, centerY)) continue;
+                    if ((seed & 7) >= 3) continue;
+                    stars.Add(new SkyStar {
+                        X = centerX - size / 2, Y = centerY - size / 2,
+                        Glyph = (int)((seed >> 12) & 7), Cycles = 3 + (int)((seed >> 27) & 7),
+                        Phase = (seed & 4095) * (TwoPi / 4096),
+                        Brightness = 23 + ((seed >> 20) & 63)
+                    });
+                }
+            }
+            _skyStars = stars.ToArray();
+        }
+
+        private void PaintSky(float loopAngle)
+        {
+            int size = _starAtlas.CellW;
+            foreach (SkyStar star in _skyStars)
+            {
+                int brightness = (int)(star.Brightness * (.70f + .30f * FastCos(loopAngle * star.Cycles + star.Phase)));
+                byte[] mask = _starAtlas.Masks[star.Glyph];
+                for (int y = 0; y < size; y++)
+                {
+                    int maskRow = y * size;
+                    int dest = (star.Y + y) * _viewWidth + star.X;
+                    for (int x = 0; x < size; x++)
+                    {
+                        int tone = mask[maskRow + x] * brightness >> 8;
+                        _pixels[dest + x] = tone * 0x010101;
+                    }
+                }
             }
         }
 
@@ -563,6 +633,7 @@ namespace BlackHoleAscii
             double u = (elapsedSeconds % LoopPeriodSeconds) / LoopPeriodSeconds;
             if (u < 0.0) u += 1.0;
             float twoPiU = (float)(Math.PI * 2.0 * u);
+            PaintSky(twoPiU);
 
             // Dual-phase flow advection parameters (seamless endless orbital rotation)
             float p0 = (float)u;
@@ -647,7 +718,7 @@ namespace BlackHoleAscii
                 float twinkle = p.MinMul + (1.0f - p.MinMul) * (0.5f + 0.5f * cosT);
 
                 float coreBoost = brightIdx >= 180 ? 1.22f : 1.06f;
-                float intensity = _lumLut[brightIdx] * twinkle * streamMod * coreBoost;
+                float intensity = _lumLut[brightIdx] * twinkle * streamMod * coreBoost * p.EdgeFade;
                 if (intensity <= 0.03f) continue;
                 if (intensity > 1.0f) intensity = 1.0f;
 
